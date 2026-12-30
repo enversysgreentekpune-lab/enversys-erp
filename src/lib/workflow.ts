@@ -1,5 +1,7 @@
 // Business workflow engine: Lead -> Proposal -> Approval -> Won -> WO -> PR -> draft POs.
 // Pure DB logic (no request context) so it is reusable from server actions, APIs, jobs and tests.
+import { recordStage, flushQuietly } from "./journey";
+import { seedClientContacts } from "./stages";
 import type { PoolClient } from "pg";
 import { one, q, tx, pool, type Db } from "./db";
 import { nextNo } from "./numbering";
@@ -251,6 +253,11 @@ export interface WonInput {
 }
 
 export async function markWon(proposalId: string, inp: WonInput, actorId: string) {
+  const wo = await markWonTx(proposalId, inp, actorId);
+  await flushQuietly(wo.id);
+  return wo;
+}
+async function markWonTx(proposalId: string, inp: WonInput, actorId: string) {
   if (!inp.poNo?.trim() || !inp.poDate || !(inp.poValue > 0)) throw new BizError("Customer PO no., date and value are required");
   if (!WO_TYPES.includes(inp.woType)) throw new BizError("Invalid order type");
   return tx(async (c) => {
@@ -333,6 +340,12 @@ export async function markWon(proposalId: string, inp: WonInput, actorId: string
     for (const fm of factory) await createTask({ title: `Plan Markal job order for ${woNo}`, entity: "work_order", entityId: woId, link, assignedTo: fm, createdBy: actorId, dueAt: due }, c);
     for (const ac of accounts) await createTask({ title: `Raise advance invoice for ${woNo}`, entity: "work_order", entityId: woId, link, assignedTo: ac, createdBy: actorId, dueAt: due }, c);
 
+    // Client updates: contacts from the enquiry, then "PO accepted" and (if a PM is named) "team assigned"
+    await seedClientContacts(c, woId);
+    const dmy = (x: any) => new Date(x).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    await recordStage(c, woId, { stage: "PO_ACCEPTED", title: `Your purchase order ${inp.poNo.trim()} dated ${dmy(inp.poDate)} is accepted`,
+      detail: `Project code ${woNo} is opened for ${p.title}.${inp.endDate ? ` Target completion: ${dmy(inp.endDate)}.` : ""}`, refEntity: "customer_po", refId: cpo!.id, actorId });
+    if (inp.pmId) await recordStage(c, woId, { stage: "TEAM_ASSIGNED", detail: await teamText(c, woId), actorId });
     await audit(actorId, "WON", "proposal", proposalId, { status: p.status }, { status: "WON", wo_no: woNo, po_no: inp.poNo, value: inp.poValue }, c);
     await audit(actorId, "CREATE", "work_order", woId, null, { wo_no: woNo, budget, contract_value: inp.poValue, pr_id: prId }, c);
     return wo!;
@@ -382,4 +395,11 @@ export async function submitPoForApproval(poId: string, actorId: string) {
     await notify(await idsByRole([role], c), "PO approval needed", `${po.po_no} — ₹${Math.round(po.total).toLocaleString("en-IN")}`, `/purchase/${poId}`, c);
     await audit(actorId, "SUBMIT_APPROVAL", "purchase_order", poId, { status: "DRAFT" }, { status: "PENDING_APPROVAL", approver_role: role }, c);
   });
+}
+
+/** Client-facing description of the project team */
+export async function teamText(c: Db, woId: string) {
+  const t = await q(`select t.team_role, e.name, e.mobile from wo_team t join employee e on e.id=t.employee_id where t.wo_id=$1 and t.team_role in ('PM','EXECUTOR') order by t.team_role desc, e.name`, [woId], c);
+  const pm = t.find((x) => x.team_role === "PM"), ex = t.filter((x) => x.team_role === "EXECUTOR" && x.name !== pm?.name);
+  return [pm && `Project manager: ${pm.name}${pm.mobile ? ` (${pm.mobile})` : ""}.`, ex.length ? `Execution team: ${ex.map((x) => x.name).join(", ")}.` : null].filter(Boolean).join(" ");
 }

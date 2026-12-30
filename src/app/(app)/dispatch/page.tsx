@@ -16,7 +16,8 @@ export default async function Dispatch({ searchParams }: { searchParams: Promise
   const projects = await q(`select w.id, w.wo_no, w.title, c.name customer, w.status,
       coalesce((select sum(qty) from wo_spec_line s where s.wo_id=w.id),0) ordered,
       coalesce((select sum(dl.qty) from dispatch_line dl join dispatch d on d.id=dl.dispatch_id where d.wo_id=w.id),0) sent,
-      (select count(*)::int from dispatch d where d.wo_id=w.id) dispatches
+      (select count(*)::int from dispatch d where d.wo_id=w.id) dispatches,
+      (select status from dispatch_clearance dc where dc.wo_id=w.id order by (dc.status='APPROVED') desc, dc.requested_at desc limit 1) clearance
     from work_order w join customer c on c.id=w.customer_id where w.order_kind='PO' and w.status not in ('CANCELLED') order by w.wo_no`);
   const stateOf = (p: any) => (Number(p.sent) <= 0 ? "PENDING" : Number(p.sent) + 0.0001 >= Number(p.ordered) ? "DISPATCHED" : "PARTIAL");
   const counts = { done: projects.filter((p) => stateOf(p) === "DISPATCHED").length, partial: projects.filter((p) => stateOf(p) === "PARTIAL").length, pending: projects.filter((p) => stateOf(p) === "PENDING").length };
@@ -39,10 +40,11 @@ export default async function Dispatch({ searchParams }: { searchParams: Promise
       <Tabs tabs={tabs} active={tab} base={sp.project && tab !== "project" ? `/dispatch?project=${sp.project}` : "/dispatch"} />
       {tab === "projects" && (
         <Card bodyClass="p-0">
-          <Table head={["Project code", "Client", "Items ordered", "Dispatched", "Progress", "Dispatches", "Status", ""]}>
+          <Table head={["Project code", "Client", "Items ordered", "Dispatched", "Progress", "Dispatches", "Dispatch clearance", "Status", ""]}>
             {projects.map((p) => (
               <tr key={p.id}><td><Link className="link font-medium" href={`/dispatch?project=${p.id}`}>{p.wo_no}</Link><div className="max-w-[240px] truncate text-xs text-slate-500">{p.title}</div></td><td>{p.customer}</td>
                 <td className="num">{num(p.ordered)}</td><td className="num">{num(p.sent)}</td><td className="w-32"><Progress value={p.ordered ? (p.sent / p.ordered) * 100 : 0} /></td><td className="num">{p.dispatches}</td>
+                <td><Link href={`/work-orders/${p.id}?tab=journey`}>{p.clearance === "APPROVED" ? <Badge tone="green">Approved</Badge> : p.clearance === "PENDING" ? <Badge status="PENDING">Pending</Badge> : p.clearance === "REJECTED" ? <Badge tone="red">On hold</Badge> : <Badge tone="gray">Not requested</Badge>}</Link></td>
                 <td>{stateOf(p) === "DISPATCHED" ? <Badge tone="green">Dispatched</Badge> : stateOf(p) === "PARTIAL" ? <Badge tone="amber">Partial</Badge> : <Badge>Pending</Badge>}</td>
                 <td><Link className="btn-secondary btn-sm" href={`/dispatch?project=${p.id}`}>Item register</Link></td></tr>
             ))}
@@ -68,6 +70,8 @@ async function ProjectRegister({ woId, canCreate, canEdit }: { woId: string; can
       coalesce((select sum(dl.qty) from dispatch_line dl where dl.wo_spec_line_id=s.id),0) sent
     from wo_spec_line s where s.wo_id=$1 order by s.sl`, [woId]);
   const ready = (l: any) => (l.is_fabricated ? Number(l.made) : Number(l.received));
+  const clearance = await one(`select * from dispatch_clearance where wo_id=$1 order by (status='APPROVED') desc, requested_at desc limit 1`, [woId]);
+  const cleared = clearance?.status === "APPROVED";
   return (
     <div className="space-y-4">
       <Card title={<>{wo.wo_no} · {wo.customer} <span className="text-xs font-normal text-slate-500">cost-sheet item register</span></>} bodyClass="p-0">
@@ -81,8 +85,13 @@ async function ProjectRegister({ woId, canCreate, canEdit }: { woId: string; can
           })}
         </Table>
       </Card>
-      {canCreate && lines.some((l) => Number(l.qty) > Number(l.sent)) && (
+      {canCreate && lines.some((l) => Number(l.qty) > Number(l.sent)) && !cleared && (
         <Card title="Create dispatch / delivery challan">
+          <p className="text-sm">Dispatch is allowed only after the <b>dispatch clearance</b> is approved by the project manager.{" "}
+            <Link className="link" href={`/work-orders/${woId}?tab=journey`}>{clearance?.status === "PENDING" ? "Clearance is pending approval →" : clearance?.status === "REJECTED" ? `On hold: ${clearance.decision_remarks ?? ""} — request again →` : "Request dispatch clearance →"}</Link></p>
+        </Card>)}
+      {canCreate && lines.some((l) => Number(l.qty) > Number(l.sent)) && cleared && (
+        <Card title="Create dispatch / delivery challan" actions={<Badge tone="green">Dispatch approved</Badge>}>
           <ActionForm action={dispatchAction} reset submitLabel="Create dispatch" className="space-y-3">
             <input type="hidden" name="wo_id" value={woId} />
             <table className="tbl"><thead><tr><th>Item</th><th>Balance</th><th>Dispatch qty</th></tr></thead><tbody>

@@ -4,7 +4,8 @@ import { requireUser, can, need } from "@/lib/auth";
 import { one, q, tx, pool } from "@/lib/db";
 import { audit } from "@/lib/audit";
 import { safe, s, n, opt } from "@/lib/action";
-import { BizError, submitPoForApproval } from "@/lib/workflow";
+import { BizError, submitPoForApproval, teamText } from "@/lib/workflow";
+import { recordStage, flushQuietly } from "@/lib/journey";
 import { loadWo } from "@/lib/access";
 import { saveUploads } from "@/lib/attachments";
 import { notify } from "@/lib/notify";
@@ -24,7 +25,13 @@ export async function assignTeamAction(_: any, fd: FormData) {
       const added = [pm, ...execs, ...support].filter((x) => x && !old.some((o) => o.employee_id === x));
       await notify(added, `Assigned to ${wo.wo_no}`, wo.title, `/work-orders/${wo.id}`, c);
       await audit(u.id, "ASSIGN_TEAM", "work_order", wo.id, old, { pm, execs, support }, c);
+      // the client hears about the PM and execution team (not internal support staff)
+      const oldPm = old.find((o) => o.team_role === "PM")?.employee_id ?? null;
+      const execChanged = execs.some((e) => !old.some((o) => o.employee_id === e && o.team_role === "EXECUTOR"));
+      if (pm && (pm !== oldPm || execChanged))
+        await recordStage(c, wo.id, { stage: "TEAM_ASSIGNED", title: oldPm && pm !== oldPm ? "Your project team is updated" : undefined, detail: await teamText(c, wo.id), actorId: u.id });
     });
+    await flushQuietly(wo.id);
     revalidatePath(`/work-orders/${wo.id}`);
     return { ok: true, message: "Team updated" };
   });
@@ -41,6 +48,11 @@ export async function progressAction(_: any, fd: FormData) {
       if (ic && ic.status !== "COMPLETED") throw new BizError("This project is completed only when the signed handover and appreciation certificates are uploaded in I&C");
     }
     await pool.query(`update work_order set pct_complete=$2, status=$3, end_date=coalesce($4, end_date) where id=$1`, [wo.id, pctv, s(fd, "status"), opt(fd, "end_date")]);
+    // service work orders (O&M, maintenance, consultancy) complete here; projects complete through I&C
+    if (wo.order_class === "WO" && s(fd, "status") === "COMPLETED" && !["COMPLETED", "CLOSED"].includes(wo.status)) {
+      await recordStage(pool, wo.id, { stage: "COMPLETED", title: "Work order completed", detail: "Thank you for choosing Enversys.", actorId: u.id });
+      await flushQuietly(wo.id);
+    }
     await audit(u.id, "PROGRESS", "work_order", wo.id, { pct: wo.pct_complete, status: wo.status }, { pct: pctv, status: s(fd, "status") });
     revalidatePath(`/work-orders/${wo.id}`);
     return { ok: true, message: "Progress updated" };

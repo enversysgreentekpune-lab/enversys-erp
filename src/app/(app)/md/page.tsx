@@ -311,11 +311,18 @@ async function Finance({ range, fin, money }: any) {
 
 async function DirectorLines({ range, fyFrom, f, money }: { range: any; fyFrom: string; f: any; money: (v: number) => string }) {
   const { l1, l2, l3, l4, l5, l6 } = await directorLines(range, fyFrom, f);
-  const [ic, om] = await Promise.all([
+  const [ic, om, cu] = await Promise.all([
     one(`select count(*)::int total, count(*) filter (where status='NOT_STARTED')::int not_started, count(*) filter (where status='IN_PROGRESS')::int wip,
         count(*) filter (where status='HANDOVER_PENDING')::int handover, count(*) filter (where status='COMPLETED')::int done,
         count(*) filter (where status<>'COMPLETED' and target_date < current_date)::int late from ic_project`),
     omDashboard(null, todayIST()),
+    one(`select (select count(*) from wo_stage_event where notify_client and created_at::date between $1 and $2)::int updates,
+        (select count(*) from client_message where status='SENT' and channel='EMAIL' and sent_at::date between $1 and $2)::int emails,
+        (select count(*) from client_message where status='SENT' and channel='WHATSAPP' and sent_at::date between $1 and $2)::int whatsapp,
+        (select count(*) from client_message where status in ('FAILED','QUEUED'))::int failed,
+        (select count(*) from work_order w where w.status not in ('CLOSED','CANCELLED','COMPLETED') and not exists (select 1 from wo_client_contact c where c.wo_id=w.id and c.is_active))::int no_contact,
+        (select count(*) from task where auto_key is not null and status not in ('DONE','CANCELLED'))::int stage_tasks,
+        (select count(*) from task where auto_key is not null and status not in ('DONE','CANCELLED') and due_at < now())::int stage_late`, [range.from, range.to]),
   ]);
   const actual = Number(l5.material) + Number(l5.consumables) + Number(l5.manpower) + Number(l5.electricity) + Number(l5.factory_other);
   const cat = (c: string) => l6.find((x: any) => x.category === c) ?? { done: 0, wip: 0, pending: 0 };
@@ -352,6 +359,14 @@ async function DirectorLines({ range, fyFrom, f, money }: { range: any; fyFrom: 
         <Stat label="Handover pending" value={ic!.handover} sub="awaiting signed certificates" href="/ic?status=HANDOVER_PENDING" />
         <Stat label="Completed (handed over)" value={ic!.done} tone="green" href="/ic?status=COMPLETED" />
         <Stat label="Past target date" value={ic!.late} tone={ic!.late ? "red" : undefined} href="/ic" />
+      </KpiLine>
+      <KpiLine title="Client updates & stage tasks" cols={6}>
+        <Stat label="Stage updates to clients" value={cu!.updates} sub={range.label} href="/work-orders" />
+        <Stat label="Emails sent" value={cu!.emails} tone="green" />
+        <Stat label="WhatsApp sent" value={cu!.whatsapp} tone="green" />
+        <Stat label="Failed / not yet sent" value={cu!.failed} tone={cu!.failed ? "red" : "green"} />
+        <Stat label="Live orders without client contact" value={cu!.no_contact} tone={cu!.no_contact ? "amber" : "green"} href="/work-orders" />
+        <Stat label="Open stage tasks" value={cu!.stage_tasks} sub={`${cu!.stage_late} overdue`} tone={cu!.stage_late ? "red" : undefined} href="/tasks" />
       </KpiLine>
       <KpiLine title="O&M sites" cols={6}>
         <Stat label="Total sites" value={om.totals.sites} href="/om" />

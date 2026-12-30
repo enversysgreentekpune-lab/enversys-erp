@@ -12,6 +12,7 @@ import { DEFAULT_PARAMS } from "../src/lib/costing";
 import { iso } from "../src/lib/period";
 import { receiveAndBill, seedJobsAndStores, seedPeopleOps, seedRequisitions } from "./seed-ops";
 import { seedIcOm } from "./seed-icom";
+import { seedJourney } from "./seed-journey";
 
 let seed = 42;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
@@ -121,6 +122,7 @@ async function main() {
   await emp("to", "Balasaheb Ghule", "9800000025", "TIME_OFFICE", "HR", "Executive", "MKL", "hr", { ctc: 30000 });
   await emp("adm", "Kavita Salunkhe", "9800000026", "ADMIN_EXEC", "HR", "Executive", "HO", "hr", { ctc: 32000 });
   await emp("store", "Mahesh Lokhande", "9800000027", "STOREKEEPER", "STORES", "Executive", "MKL", "fm", { ctc: 30000 });
+  await emp("disp", "Vikas Shelar", "9800000043", "DISPATCH_INCHARGE", "STORES", "Executive", "MKL", "fm", { ctc: 32000 });
   // O&M team: supervisors see the all-sites dashboard; field operators file the daily site report
   for (const [k, name, mobile] of [["omsc", "Sankalp Chahal", "9800000028"], ["omvm", "Vidya Murkute", "9800000029"], ["omrc", "Rashika Chavan", "9800000030"], ["omap", "Akshay Pawar", "9800000031"], ["omaj", "Akshay Jagdale", "9800000032"]] as const)
     await emp(k, name, mobile, "OM_SUPERVISOR", "OM", "Supervisor", "SITE-SNR", "om", { v: "OM", ctc: 48000, hourly: 300, email: `${name.toLowerCase().replace(" ", ".")}@enversys.com` });
@@ -456,6 +458,7 @@ async function main() {
   await seedPeopleOps(E, loc, wos, C, leads);
   await seedRequisitions(E);
   await seedIcOm(E, C);
+  await seedJourney(E);
   await pool.query(`update audit_log set at = now() - (random() * interval '120 days') where action <> 'LOGIN_OTP'`);
   console.log("Seed complete. Login as MD with mobile 9800000001 (OTP shown on screen in dev).");
 }

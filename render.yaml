@@ -35,6 +35,10 @@ services:
         value: "true"
       - key: OTP_PROVIDER
         value: console
+      # Client project updates on WhatsApp. "console" keeps them in the app's message log only;
+      # set to "meta" with WHATSAPP_TOKEN, WHATSAPP_PHONE_ID and an approved template (see docs/DEPLOYMENT.md).
+      - key: WHATSAPP_PROVIDER
+        value: console
       - key: STORAGE_DIR
         value: ./storage
       # Public address of the app (custom domain on Render; CNAME app -> <service>.onrender.com in Hostinger DNS)

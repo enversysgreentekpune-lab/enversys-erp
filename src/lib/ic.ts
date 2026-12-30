@@ -8,13 +8,11 @@ import { notify } from "./notify";
 import { BizError } from "./workflow";
 import { saveAttachment } from "./attachments";
 import { sendMail } from "./email";
+import { recordStage, flushQuietly } from "./journey";
 import { buildDoc, H, P, KV, GRID, SIGN, fmtDate, fmtNum, lbl } from "./reports";
 
-export const IC_STAGES = ["MATERIAL_AT_SITE", "ERECTION", "PIPING_ELECTRICAL", "PRE_COMMISSIONING", "COMMISSIONING", "TRIAL_RUN", "PERFORMANCE_TEST", "HANDOVER"] as const;
-export const IC_STAGE_LABEL: Record<string, string> = {
-  MATERIAL_AT_SITE: "Material at site", ERECTION: "Erection & installation", PIPING_ELECTRICAL: "Piping & electrical", PRE_COMMISSIONING: "Pre-commissioning checks",
-  COMMISSIONING: "Commissioning", TRIAL_RUN: "Trial run", PERFORMANCE_TEST: "Performance test", HANDOVER: "Handover",
-};
+import { IC_STAGES, IC_STAGE_LABEL } from "./ic-stages";
+export { IC_STAGES, IC_STAGE_LABEL };
 export const IC_DOCS = { report: "IC_HANDOVER_REPORT", handover: "IC_HANDOVER_CERT", appreciation: "IC_APPRECIATION_CERT", signedHandover: "IC_HANDOVER_SIGNED", signedAppreciation: "IC_APPRECIATION_SIGNED", clientReport: "IC_CLIENT_SIGNED_REPORT" } as const;
 
 /** Called when a project is dispatched: creates its I&C record (idempotent) */
@@ -32,7 +30,7 @@ export async function loadIc(icId: string, db: Db = pool) {
   return ic;
 }
 
-export interface IcUpdateIn { date?: string; stage: string; pct: number; activity: string; manpower?: number | null; issues?: string; clientSigned?: boolean; clientRep?: string }
+export interface IcUpdateIn { date?: string; stage: string; pct: number; activity: string; manpower?: number | null; issues?: string; clientSigned?: boolean; clientRep?: string; shareWithClient?: boolean }
 export async function addIcUpdate(icId: string, inp: IcUpdateIn, actorId: string, db?: Db) {
   if (!IC_STAGES.includes(inp.stage as any)) throw new BizError("Choose a valid I&C stage");
   if (!(inp.pct >= 0 && inp.pct <= 100)) throw new BizError("Progress must be 0–100%");
@@ -48,9 +46,16 @@ export async function addIcUpdate(icId: string, inp: IcUpdateIn, actorId: string
     await c.query(`update ic_project set stage=$2, pct=greatest(pct,$3), status=case when status='NOT_STARTED' then 'IN_PROGRESS' else status end,
         start_date=coalesce(start_date, coalesce($4::date,current_date)) where id=$1`, [icId, inp.stage, inp.pct, inp.date || null]);
     await audit(actorId, "IC_UPDATE", "ic_project", icId, { stage: ic.stage, pct: ic.pct }, { stage: inp.stage, pct: inp.pct }, c);
-    return u!;
+    // client update: every new stage reached, and any other update the engineer chooses to share
+    const firstAtStage = !(await one(`select 1 from wo_stage_event where wo_id=$1 and stage=$2`, [ic.wo_id, `IC_${inp.stage}`], c));
+    const detail = [inp.activity.trim(), `Overall I&C progress ${Math.max(Number(ic.pct), inp.pct)}%.`, inp.clientSigned ? `Report signed by ${inp.clientRep}.` : null].filter(Boolean).join(" ");
+    if (firstAtStage) await recordStage(c, ic.wo_id, { stage: `IC_${inp.stage}`, title: `${IC_STAGE_LABEL[inp.stage]} — ${inp.pct >= 100 || inp.stage === "HANDOVER" ? "completed" : "in progress"} at site`, detail, refEntity: "ic_update", refId: u!.id, actorId });
+    else if (inp.shareWithClient) await recordStage(c, ic.wo_id, { stage: "IC_PROGRESS", title: `Site progress: ${IC_STAGE_LABEL[inp.stage]}`, detail, refEntity: "ic_update", refId: u!.id, actorId });
+    return { ...u!, wo_id: ic.wo_id };
   };
-  return db ? run(db) : tx(run);
+  const out = db ? await run(db) : await tx(run);
+  if (!db) await flushQuietly(out.wo_id);
+  return out;
 }
 
 export async function setIcDetails(icId: string, inp: { engineerId?: string | null; siteAddress?: string; targetDate?: string | null; observations?: string }, actorId: string) {
@@ -142,13 +147,16 @@ export async function sendHandoverDocs(icId: string, to: string, cc: string | un
       <p>Warm regards,<br/>${actor.name}<br/>Enversys</p>`,
   });
   await pool.query(`update ic_project set docs_sent_at=now(), docs_sent_to=$2 where id=$1`, [icId, to.trim()]);
+  // the documents themselves went by the email above; the client also gets the WhatsApp update
+  await recordStage(pool, ic.wo_id, { stage: "HANDOVER_SENT", detail: `The handover report, handover certificate and appreciation certificate were emailed to ${to.trim()}.`, channels: ["WHATSAPP"], refEntity: "ic_project", refId: icId, actorId: actor.id });
+  await flushQuietly(ic.wo_id);
   await audit(actor.id, "SEND_HANDOVER", "ic_project", icId, null, { to, email_id: m.id });
   return m;
 }
 
 /** Records a signed certificate; when both are on file the project is completed */
 export async function recordSignedCertificate(icId: string, kind: "HANDOVER" | "APPRECIATION", attachmentId: string, actorId: string) {
-  return tx(async (c) => {
+  const res = await tx(async (c) => {
     const ic = await one(`select * from ic_project where id=$1 for update`, [icId], c);
     if (!ic) throw new BizError("I&C record not found");
     if (!ic.docs_generated_at) throw new BizError("Generate the handover documents first");
@@ -160,9 +168,12 @@ export async function recordSignedCertificate(icId: string, kind: "HANDOVER" | "
       const wo = await one(`update work_order set status=case when status='CLOSED' then status else 'COMPLETED' end, pct_complete=100, end_date=coalesce(end_date, current_date) where id=$1 returning id, wo_no, created_by`, [ic.wo_id], c);
       const pm = await one(`select employee_id from wo_team where wo_id=$1 and team_role='PM' limit 1`, [ic.wo_id], c);
       await notify([pm?.employee_id, wo.created_by].filter(Boolean), "Project completed", `${wo.wo_no}: signed handover and appreciation certificates received`, `/ic/${icId}`, c);
+      await recordStage(c, ic.wo_id, { stage: "COMPLETED", title: "Project completed and handed over", detail: "The signed handover and appreciation certificates are received. Thank you for choosing Enversys.", refEntity: "ic_project", refId: icId, actorId });
       completed = true;
     }
     await audit(actorId, `SIGNED_${kind}`, "ic_project", icId, null, { attachmentId, completed }, c);
-    return { completed };
+    return { completed, woId: ic.wo_id as string };
   });
+  if (res.completed) await flushQuietly(res.woId);
+  return { completed: res.completed };
 }

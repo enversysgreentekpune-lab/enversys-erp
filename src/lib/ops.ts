@@ -1,6 +1,8 @@
 // Operations engine: stores (GRN, stock, issues), vendor bills & payments, manufacturing jobs & manpower,
 // dispatch, customer invoicing. Pure DB logic (no request context) — used by actions, seed and tests.
-import { one, q, tx, type Db } from "./db";
+import { recordStage, flushQuietly } from "./journey";
+import { assertDispatchCleared } from "./stages";
+import { one, q, tx, pool, type Db } from "./db";
 import { nextNo } from "./numbering";
 import { audit } from "./audit";
 import { notify, idsByRole } from "./notify";
@@ -157,6 +159,7 @@ export async function createDispatch(woId: string, inp: { lines: { specLineId: s
       if (!s) throw new BizError("Item not in this project");
       if (Number(s.sent) + Number(l.qty) > Number(s.qty) + 0.0001) throw new BizError(`${s.description}: dispatching more than the order quantity (ordered ${s.qty}, already sent ${s.sent})`);
     }
+    if (wo.order_class !== "WO") await assertDispatchCleared(woId, c);
     const no = await nextNo(c, "DISPATCH");
     const d = await one(`insert into dispatch(dispatch_no, wo_id, dispatch_date, vehicle_no, transporter, lr_no, eway_bill_no, invoice_no, delivery_challan_no, freight, remarks, created_by)
       values ($1,$2,coalesce($3::date,current_date),$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
@@ -169,8 +172,13 @@ export async function createDispatch(woId: string, inp: { lines: { specLineId: s
     const pm = await q(`select employee_id from wo_team where wo_id=$1 and team_role='PM'`, [woId], c);
     await notify([...pm.map((x) => x.employee_id), ...(await idsByRole(["ACCOUNTS_MANAGER"], c))], `Dispatched: ${wo.wo_no}`, `${no} · vehicle ${inp.vehicleNo}`, `/dispatch?project=${woId}`, c);
     await audit(actorId, "CREATE", "dispatch", d!.id, null, { dispatch_no: no, project: wo.wo_no, lines: lines.length }, c);
+    const items = await q(`select s.description, dl.qty, s.uom from dispatch_line dl join wo_spec_line s on s.id=dl.wo_spec_line_id where dl.dispatch_id=$1 order by s.sl`, [d!.id], c);
+    await recordStage(c, woId, { stage: "DISPATCHED", title: `Material dispatched — ${no}`,
+      detail: [`Vehicle ${inp.vehicleNo}`, inp.transporter && `Transporter ${inp.transporter}`, inp.lrNo && `LR ${inp.lrNo}`, inp.ewayBillNo && `E-way bill ${inp.ewayBillNo}`, inp.invoiceNo && `Invoice ${inp.invoiceNo}`].filter(Boolean).join(" · ")
+        + `. Items: ${items.slice(0, 8).map((i) => `${i.description} × ${Number(i.qty)} ${i.uom ?? ""}`.trim()).join("; ")}${items.length > 8 ? ` and ${items.length - 8} more` : ""}.`,
+      refEntity: "dispatch", refId: d!.id, actorId });
     return d!;
-  });
+  }).then(async (d) => { await flushQuietly(woId); return d; });
 }
 
 export async function markDelivered(dispatchId: string, inp: { date: string; receivedBy: string }, actorId: string) {
@@ -178,6 +186,8 @@ export async function markDelivered(dispatchId: string, inp: { date: string; rec
   const d = await one(`update dispatch set status='DELIVERED', delivered_date=$2, received_by_name=$3 where id=$1 and status='DISPATCHED' returning *`, [dispatchId, inp.date, inp.receivedBy]);
   if (!d) throw new BizError("Dispatch not found or already delivered");
   await audit(actorId, "DELIVERED", "dispatch", dispatchId, null, inp);
+  await recordStage(pool, d.wo_id, { stage: "DELIVERED", title: `Material delivered at site — ${d.dispatch_no}`, detail: `Received by ${inp.receivedBy.trim()} on ${new Date(inp.date).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}.`, refEntity: "dispatch", refId: d.id, actorId });
+  await flushQuietly(d.wo_id);
   return d;
 }
 
@@ -203,6 +213,9 @@ export async function raiseInvoice(woId: string, inp: { milestoneId?: string | n
       [no, woId, wo.customer_id, inp.date || null, inp.dueDays ?? 30, taxable, gst, r2(taxable + gst), inp.milestoneId || null], c);
     if (inp.milestoneId) await c.query(`update milestone set status='INVOICED', done_at=coalesce(done_at, current_date) where id=$1`, [inp.milestoneId]);
     await audit(actorId, "CREATE", "invoice", inv!.id, null, { invoice_no: no, project: wo.wo_no, taxable, gst }, c);
+    // closes the accounts stage task this invoice answers
+    await c.query(`update task set status='DONE', done_at=now() where entity_id=$1 and status not in ('DONE','CANCELLED')
+        and (auto_key='INVOICE_DISPATCH' or (auto_key='INVOICE_FINAL' and exists (select 1 from work_order w where w.id=$1 and w.status in ('COMPLETED','CLOSED'))))`, [woId]);
     return inv!;
   });
 }

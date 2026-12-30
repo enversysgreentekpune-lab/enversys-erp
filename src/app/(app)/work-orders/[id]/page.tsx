@@ -10,6 +10,7 @@ import { assignTeamAction, progressAction, addCostAction, milestoneAction, uploa
 import { DOSSIER_FOLDERS } from "@/lib/attachments";
 import { uploadPoCopyAction } from "@/app/actions/ops";
 import { COST_CATEGORIES } from "@/lib/costing";
+import { Journey } from "./Journey";
 
 export default async function WoDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const u = await requireUser();
@@ -41,7 +42,7 @@ export default async function WoDetail({ params, searchParams }: { params: Promi
   const cats = [...new Set([...budget.map((b) => b.category), ...actual.map((a) => a.category)])];
   const bva = cats.map((c) => ({ c: label(c), budget: Number(budget.find((b) => b.category === c)?.amount ?? 0), actual: Number(actual.find((a) => a.category === c)?.actual ?? 0), committed: Number(actual.find((a) => a.category === c)?.committed ?? 0) }));
   const pm = team.find((t) => t.team_role === "PM");
-  const tabs = [{ key: "overview", label: "Overview & P&L" }, { key: "team", label: "Team" }, { key: "scope", label: `Scope / BOM (${spec.length})` }, { key: "purchase", label: `Purchase (${pos.length})` }, ...(jobs.length ? [{ key: "jobs", label: `Manufacturing jobs (${jobs.length})` }] : []), ...(showCost ? [{ key: "costs", label: `Cost ledger (${costs.length})` }] : []), { key: "docs", label: `Dossier (${docs.length})` }, { key: "history", label: "History" }];
+  const tabs = [{ key: "overview", label: "Overview & P&L" }, { key: "journey", label: "Stages & client updates" }, { key: "team", label: "Team" }, { key: "scope", label: `Scope / BOM (${spec.length})` }, { key: "purchase", label: `Purchase (${pos.length})` }, ...(jobs.length ? [{ key: "jobs", label: `Manufacturing jobs (${jobs.length})` }] : []), ...(showCost ? [{ key: "costs", label: `Cost ledger (${costs.length})` }] : []), { key: "docs", label: `Dossier (${docs.length})` }, { key: "history", label: "History" }];
   return (
     <div>
       <PageHeader back={{ href: w.order_kind === "SO" ? "/so" : "/work-orders", label: w.order_kind === "SO" ? "Service orders" : "Projects" }} title={<><span className="mr-2 align-middle text-xs font-semibold uppercase tracking-wider text-slate-400">Project code</span>{w.wo_no} <span className="text-base font-normal text-slate-500">{label(w.wo_type)} · {w.order_kind}</span></>}
@@ -96,6 +97,7 @@ export default async function WoDetail({ params, searchParams }: { params: Promi
           </Card>
         </div>
       )}
+      {tab === "journey" && <Journey u={u} woId={id} edit={edit} />}
       {tab === "team" && (
         <div className="grid gap-4 lg:grid-cols-2">
           <Card title="Execution team">

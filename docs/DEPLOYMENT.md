@@ -16,7 +16,10 @@ Production-mode locally: `npm run build && npm start` (the OTP is then only prin
 1. **Database**: managed Postgres (AWS RDS / Azure Flexible Server / Supabase) with daily backups + point-in-time recovery. Run `npm run db:migrate` on each release. **Do not run the seed in production**; create the MD/IT users with SQL or a one-off script, then use Admin → Employees.
 2. **Secrets**: `SESSION_SECRET` (≥32 random chars), `INBOUND_WEBHOOK_SECRET`, `WEBSITE_LEAD_SECRET`.
 3. **OTP**: `OTP_PROVIDER=msg91` (`MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` — DLT-approved template) or `twilio`.
-4. **Email**: `SMTP_HOST/PORT/USER/PASS`, `MAIL_FROM`; `APP_URL` enables open-tracking pixels.
+4. **Email**: `SMTP_HOST/PORT/USER/PASS`, `MAIL_FROM`; `APP_URL` enables open-tracking pixels. Client stage updates are emailed through the same SMTP account.
+4a. **WhatsApp client updates**: in Meta Business Manager create a WhatsApp Business account and phone number, then a **Utility** message template named `project_update` (language English) with the body
+   `Dear {{1}}, update on your project {{2}}: {{3}} — Team Enversys`.
+   After Meta approves it, set `WHATSAPP_PROVIDER=meta`, `WHATSAPP_TOKEN` (a permanent system-user token), `WHATSAPP_PHONE_ID` (the phone number ID) and, if you used other names, `WHATSAPP_TEMPLATE` / `WHATSAPP_LANG`. Until then updates are kept in each project's message log and marked "demo". Failed messages are listed on the project's *Stages & client updates* tab with a Retry button.
 5. **Storage**: `STORAGE_DIR` on a persistent volume and include it in backups. For S3, implement the S3 driver behind `putFile/getFile` in `src/lib/storage.ts` (not yet done).
 6. **HTTPS** is mandatory (cookies are `Secure` in production). Put the app behind a load balancer / Vercel / Azure App Service.
 7. **Website form & inbound mail**: configure both webhooks (see API.md).

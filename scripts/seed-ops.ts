@@ -1,6 +1,7 @@
 // Demo data for operations: receipts & bills, Markal jobs and stock, dispatch, daily/field tasks,
 // locations, expense claims, service-order milestones, completed historic orders and new clients.
 // Uses the same engines as the app (lib/ops, lib/tasks, lib/workflow) so the data is consistent.
+import { submitDesign, decideDesign, requestDispatchClearance, decideDispatchClearance } from "../src/lib/stages";
 import fs from "node:fs";
 import path from "node:path";
 import { pool, q, one } from "../src/lib/db";
@@ -15,6 +16,24 @@ const daysAgo = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n
 const img = (name: string) => fs.readFileSync(path.resolve("templates/demo", `${name}.jpg`));
 const attach = (entity: string, entityId: string, file: string, as: string, docType: string | null, userId: string, folder = "08 Dispatch Documents") =>
   saveAttachment({ entity, entityId, fileName: as, buf: img(file), folder, docType: docType ?? undefined, userId });
+/** Drawings approved by the client and dispatch clearance approved by the PM, as happens before every dispatch */
+export async function designAndClearance(wo: any, ago: number, E: any) {
+  const pm = (await one(`select employee_id from wo_team where wo_id=$1 and team_role='PM'`, [wo.id]))?.employee_id ?? E.md.id;
+  // days since the PO, so the drawings fall between the PO and the dispatch clearance
+  const since = Number((await one(`select greatest(current_date - cp.po_date, 0) d from work_order w join customer_po cp on cp.id=w.customer_po_id where w.id=$1`, [wo.id]))?.d ?? ago + 20);
+  const span = Math.max(since - ago, 4);
+  if (["PROJECT", "MANUFACTURING"].includes(wo.wo_type) && !(await one(`select 1 from design_submission where wo_id=$1`, [wo.id]))) {
+    const a = await attach("work_order", wo.id, "service-report", `GA drawing ${wo.wo_no.replace(/\//g, "-")} R0.jpg`, "DESIGN_SUBMISSION", pm, "04 Drawings");
+    const d = await submitDesign(wo.id, { title: "GA drawing & P&ID", notes: "General arrangement drawing and P&ID for your approval.", attachmentIds: [a.id] }, pm);
+    await decideDesign(d.id, "APPROVED_WITH_COMMENTS", "Provide an additional sampling point at the outlet.", pm);
+    await pool.query(`update design_submission set submitted_at=now() - $2 * interval '1 day', decided_at=now() - $3 * interval '1 day' where id=$1`, [d.id, ago + Math.round(span * 0.75), ago + Math.round(span * 0.45)]);
+  }
+  if (!(await one(`select 1 from dispatch_clearance where wo_id=$1 and status='APPROVED'`, [wo.id]))) {
+    const r = await requestDispatchClearance(wo.id, { inspection: "Hydro test and dimensional inspection done", remarks: "Material packed and ready for dispatch" }, E.disp?.id ?? E.fm.id);
+    await decideDispatchClearance(r.id, true, { clientRef: `TPI/${wo.wo_no.slice(-4)}` }, pm);
+    await pool.query(`update dispatch_clearance set requested_at=now() - $2 * interval '1 day', decided_at=now() - ($2 - 1) * interval '1 day' where id=$1`, [r.id, ago]);
+  }
+}
 const todayIst = () => iso(new Date(Date.now() + (330 + new Date().getTimezoneOffset()) * 60000));
 
 /** Approved PO → material receipt (GRN) with challan photo → vendor bill → payment */
@@ -84,6 +103,7 @@ export async function seedJobsAndStores(E: any, loc: any, wos: any[]) {
   // Dispatch: 2 tanks delivered, 1 in transit (oldest manufacturing order); skid + platforms from the project
   const dispatchSet = async (wo: any, lines: { item: string; qty: number }[], ago: number, delivered: boolean, vehicle: string) => {
     const spec = await q(`select id, item_code from wo_spec_line where wo_id=$1`, [wo.id]);
+    await designAndClearance(wo, ago + 6, E);
     const d = await createDispatch(wo.id, { lines: lines.map((l) => ({ specLineId: spec.find((s) => s.item_code === l.item)!.id, qty: l.qty })), date: iso(daysAgo(ago)), vehicleNo: vehicle, transporter: "Shree Ganesh Roadlines",
       lrNo: `LR${Math.floor(10000 + Math.random() * 89999)}`, ewayBillNo: `3410${Math.floor(10000000 + Math.random() * 89999999)}`, invoiceNo: `ENV/INV/${wo.wo_no.slice(-4)}-${ago}`, freight: 18000 + ago * 300 }, E.fm.id);
     await attach("dispatch", d.id, "loading-photo", `Loading ${d.dispatch_no}.jpg`, "PHOTO", E.fm.id);

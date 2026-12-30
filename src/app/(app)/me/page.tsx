@@ -8,6 +8,7 @@ import { PageHeader, Card, Badge, Stat, Table, Empty } from "@/components/ui";
 import { ActionForm } from "@/components/ActionForm";
 import { CheckIn } from "./CheckIn";
 import { DwrForm } from "./DwrForm";
+import { MyProjects } from "./MyProjects";
 import { leaveAction, decideLeaveAction } from "@/app/actions/me";
 import { ensureDailyTasks } from "@/lib/tasks";
 import { FIELD_ROLES } from "@/lib/rbac";
@@ -69,6 +70,7 @@ export default async function Me({ searchParams }: { searchParams: Promise<{ vie
             ) : <Empty>No open tasks. Well done.</Empty>}
             {open.length > 10 && <Link className="link mt-2 block text-xs" href="/tasks">+{open.length - 10} more</Link>}
           </Card>
+          <MyProjects userId={u.id} field={field} />
 
           {!field && <Card title={`Daily Work Report — ${dt(today)}`} actions={dwr ? <Badge status="DONE">Submitted</Badge> : <Badge status="PENDING">Pending</Badge>}>
             <DwrForm wos={wos} today={today} existing={dwr ? { summary: dwr.summary, issues: dwr.issues ?? "", lines: dwr.lines } : undefined} />

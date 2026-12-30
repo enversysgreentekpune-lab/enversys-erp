@@ -17,10 +17,10 @@ export function PageHeader({ title, subtitle, actions, back }: { title: ReactNod
 
 export function Card({ title, actions, children, className, bodyClass, id }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string; id?: string }) {
   return (
-    <section id={id} className={clsx("card", className)}>
+    <section id={id} className={clsx("card min-w-0", className)}>
       {(title || actions) && (
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-          <h2 className="text-sm font-semibold">{title}</h2>
+          <h2 className="min-w-0 break-words text-sm font-semibold">{title}</h2>
           {actions && <div className="flex items-center gap-2">{actions}</div>}
         </div>
       )}
@@ -43,6 +43,7 @@ const STATUS_TONE: Record<string, string> = {
   LOST: "red", REJECTED: "red", A: "red", FAILED: "red", CANCELLED: "gray", DROPPED: "gray", REGRETTED: "gray", ON_HOLD: "gray",
   DRAFT: "gray", PENDING_APPROVAL: "purple", PENDING: "purple", TODO: "blue", IN_PROGRESS: "amber", KICKOFF: "blue",
   CRITICAL: "red", HIGH: "amber", MEDIUM: "blue", LOW: "gray", L: "purple", HD: "amber", OD: "blue", WO: "gray", H: "gray",
+  QUEUED: "blue", SKIPPED: "gray", APPROVED_WITH_COMMENTS: "green", RESUBMIT: "amber",
   RED: "red", AMBER: "amber", GREEN: "green", NOT_STARTED: "gray", HANDOVER_PENDING: "purple", OPEN: "red", RESOLVED: "green", CLOSED: "gray", FULFILLED: "green", NORMAL: "green", ISSUE: "amber", SHUTDOWN: "red",
 };
 export function Badge({ children, tone, status }: { children?: ReactNode; tone?: keyof typeof TONES; status?: string }) {
