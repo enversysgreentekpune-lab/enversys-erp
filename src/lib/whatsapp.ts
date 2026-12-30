@@ -17,7 +17,11 @@ export function waNumber(mobile: string | null | undefined): string | null {
   return null;
 }
 
-export interface WaMessage { to: string; name: string; project: string; text: string }
+export interface WaMessage {
+  to: string; name: string; project: string; text: string;
+  /** approved Meta template with 3 body variables; default WHATSAPP_TEMPLATE (project_update) */
+  template?: string;
+}
 
 export async function sendWhatsApp(m: WaMessage): Promise<{ provider: string; ref?: string }> {
   const provider = whatsappProvider();
@@ -34,7 +38,7 @@ export async function sendWhatsApp(m: WaMessage): Promise<{ provider: string; re
       body: JSON.stringify({
         messaging_product: "whatsapp", to, type: "template",
         template: {
-          name: process.env.WHATSAPP_TEMPLATE ?? "project_update", language: { code: process.env.WHATSAPP_LANG ?? "en" },
+          name: m.template ?? process.env.WHATSAPP_TEMPLATE ?? "project_update", language: { code: process.env.WHATSAPP_LANG ?? "en" },
           components: [{ type: "body", parameters: [clean(m.name || "Sir/Madam"), clean(m.project), clean(m.text)].map((text) => ({ type: "text", text })) }],
         },
       }),

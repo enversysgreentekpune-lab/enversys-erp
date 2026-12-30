@@ -5,12 +5,14 @@ import { inr, inrShort, dt, label, pct } from "@/lib/format";
 import { PageHeader, Card, Table, Badge, Stat, Tabs, Empty } from "@/components/ui";
 import { Bars } from "@/components/charts";
 import { GrnRegister, Bills } from "@/components/registers";
+import { can } from "@/lib/auth";
+import { RfqList, Suppliers } from "./RfqTabs";
 
 export const metadata = { title: "Purchase" };
 type SP = { tab?: string; status?: string; project?: string };
 
 export default async function Purchase({ searchParams }: { searchParams: Promise<SP> }) {
-  await requirePage("purchase");
+  const u = await requirePage("purchase");
   const sp = await searchParams;
   const tab = sp.tab ?? "dashboard";
   const [k, projects, delayed, vendors] = await Promise.all([
@@ -38,7 +40,7 @@ export default async function Purchase({ searchParams }: { searchParams: Promise
     q(`select v.name, count(po.*)::int n, coalesce(sum(po.total),0) v from purchase_order po join vendor v on v.id=po.vendor_id where po.status not in ('DRAFT','CANCELLED') group by 1 order by 3 desc limit 6`),
   ]);
   const unpaid = Number(k!.billed) - Number(k!.paid);
-  const tabs = [{ key: "dashboard", label: "Dashboard" }, { key: "orders", label: "Purchase orders" }, { key: "grn", label: "Material receipt register" }, { key: "bills", label: "Bill receipts" }];
+  const tabs = [{ key: "dashboard", label: "Dashboard" }, { key: "rfq", label: "RFQs & quotes" }, { key: "orders", label: "Purchase orders" }, { key: "grn", label: "Material receipt register" }, { key: "bills", label: "Bill receipts" }, { key: "vendors", label: "Suppliers" }];
   return (
     <div>
       <PageHeader title="Purchase" subtitle="Project code → cost sheet budget → purchase orders → material receipts → vendor bills & payments" />
@@ -72,6 +74,8 @@ export default async function Purchase({ searchParams }: { searchParams: Promise
           </Card>
         </div>
       )}
+      {tab === "rfq" && <RfqList canCreate={!!can(u, "purchase", "create")} />}
+      {tab === "vendors" && <Suppliers canEdit={!!can(u, "purchase", "edit")} canApprove={["PURCHASE_MANAGER", "MD", "SUPER_ADMIN", "BUSINESS_HEAD"].includes(u.roleCode)} />}
       {tab === "orders" && <Orders status={sp.status} />}
       {tab === "grn" && <GrnRegister />}
       {tab === "bills" && <Bills />}

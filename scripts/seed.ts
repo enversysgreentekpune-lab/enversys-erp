@@ -13,6 +13,7 @@ import { iso } from "../src/lib/period";
 import { receiveAndBill, seedJobsAndStores, seedPeopleOps, seedRequisitions } from "./seed-ops";
 import { seedIcOm } from "./seed-icom";
 import { seedJourney } from "./seed-journey";
+import { seedAgents } from "./seed-agents";
 
 let seed = 42;
 const rnd = () => ((seed = (seed * 1664525 + 1013904223) % 4294967296) / 4294967296);
@@ -459,6 +460,7 @@ async function main() {
   await seedRequisitions(E);
   await seedIcOm(E, C);
   await seedJourney(E);
+  await seedAgents(E);
   await pool.query(`update audit_log set at = now() - (random() * interval '120 days') where action <> 'LOGIN_OTP'`);
   console.log("Seed complete. Login as MD with mobile 9800000001 (OTP shown on screen in dev).");
 }

@@ -37,7 +37,7 @@ export default async function PoDetail({ params }: { params: Promise<{ id: strin
             <Field label="Vendor"><select name="vendor_id" disabled={!draft} defaultValue={po.vendor_id ?? ""} className="input"><option value="">— select —</option>{vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}</select></Field>
             <Field label="Delivery date"><input type="date" name="delivery_date" disabled={!draft} defaultValue={po.delivery_date ?? ""} className="input" /></Field>
             <Field label="Totals"><div className="py-2 text-sm">{inr(po.total)} + GST {inr(po.gst_total)}{showBudget && <span className={po.total > budget ? " text-rose-600" : " text-emerald-600"}> · budget {inr(budget)}</span>}</div></Field>
-            <Field label="Terms" className="sm:col-span-3"><textarea name="terms" disabled={!draft} defaultValue={po.terms ?? ""} className="input" /></Field>
+            <Field label="Terms" className="sm:col-span-3"><textarea name="terms" disabled={!draft} defaultValue={po.terms ?? ""} rows={Math.min(24, Math.max(3, (po.terms ?? "").split("\n").length + 2))} className="input text-sm" /></Field>
           </div>
         </Card>
         <Card title="Lines" className="mt-4" bodyClass="overflow-x-auto p-0">

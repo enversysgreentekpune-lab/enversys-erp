@@ -36,6 +36,7 @@ export async function canReadAttachment(u: CurrentUser, a: { entity: string; ent
         await assertSite(u, site); return true;
       }
       case "dispatch": return !!can(u, "inspection", "view");
+      case "rfq": case "email_message": return !!can(u, "purchase", "view");
       case "grn": case "vendor_bill": return !!can(u, "stores", "view") || !!can(u, "purchase", "view") || !!can(u, "finance", "view");
       default: return !!can(u, "settings", "view");
     }

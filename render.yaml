@@ -39,6 +39,28 @@ services:
       # set to "meta" with WHATSAPP_TOKEN, WHATSAPP_PHONE_ID and an approved template (see docs/DEPLOYMENT.md).
       - key: WHATSAPP_PROVIDER
         value: console
+      # AI agents: add ANTHROPIC_API_KEY in the Render dashboard (Environment) to switch on Claude; without it
+      # the agents use built-in rules. Templates and the purchase mailbox: see docs/DEPLOYMENT.md.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: WHATSAPP_LEAD_TEMPLATE
+        value: enquiry_followup
+      - key: WHATSAPP_RFQ_TEMPLATE
+        value: rfq_invite
+      - key: WHATSAPP_VERIFY_TOKEN
+        generateValue: true
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: PURCHASE_EMAIL
+        value: purchase@enversys.com
+      - key: PURCHASE_IMAP_HOST
+        sync: false
+      - key: PURCHASE_IMAP_USER
+        sync: false
+      - key: PURCHASE_IMAP_PASS
+        sync: false
+      - key: CRON_SECRET
+        generateValue: true
       - key: STORAGE_DIR
         value: ./storage
       # Public address of the app (custom domain on Render; CNAME app -> <service>.onrender.com in Hostinger DNS)

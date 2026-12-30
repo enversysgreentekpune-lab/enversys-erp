@@ -34,6 +34,8 @@ export default async function Leads({ searchParams }: { searchParams: Promise<SP
         actions={<>
           <Link className="btn-secondary" href={`/leads?${qs}&view=${kanban ? "list" : "kanban"}`}>{kanban ? "List view" : "Pipeline board"}</Link>
           {can(u, "leads", "export") && <a className="btn-secondary" href={`/api/export/leads?${qs}`}>Export Excel</a>}
+          <Link className="btn-secondary" href="/leads/agent">AI follow-up</Link>
+          {can(u, "leads", "create") && <Link className="btn-secondary" href="/leads/import">Import enquiries</Link>}
           {can(u, "leads", "create") && <Link className="btn-primary" href="/leads/new">+ New enquiry</Link>}
         </>} />
       <form className="card mb-4 grid gap-2 p-3 sm:grid-cols-4 lg:grid-cols-8">

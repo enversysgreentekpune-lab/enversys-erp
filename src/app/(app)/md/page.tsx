@@ -311,7 +311,7 @@ async function Finance({ range, fin, money }: any) {
 
 async function DirectorLines({ range, fyFrom, f, money }: { range: any; fyFrom: string; f: any; money: (v: number) => string }) {
   const { l1, l2, l3, l4, l5, l6 } = await directorLines(range, fyFrom, f);
-  const [ic, om, cu] = await Promise.all([
+  const [ic, om, cu, ag] = await Promise.all([
     one(`select count(*)::int total, count(*) filter (where status='NOT_STARTED')::int not_started, count(*) filter (where status='IN_PROGRESS')::int wip,
         count(*) filter (where status='HANDOVER_PENDING')::int handover, count(*) filter (where status='COMPLETED')::int done,
         count(*) filter (where status<>'COMPLETED' and target_date < current_date)::int late from ic_project`),
@@ -323,6 +323,14 @@ async function DirectorLines({ range, fyFrom, f, money }: { range: any; fyFrom: 
         (select count(*) from work_order w where w.status not in ('CLOSED','CANCELLED','COMPLETED') and not exists (select 1 from wo_client_contact c where c.wo_id=w.id and c.is_active))::int no_contact,
         (select count(*) from task where auto_key is not null and status not in ('DONE','CANCELLED'))::int stage_tasks,
         (select count(*) from task where auto_key is not null and status not in ('DONE','CANCELLED') and due_at < now())::int stage_late`, [range.from, range.to]),
+    one(`select (select count(*) from lead_message where direction='OUT' and status='SENT' and created_at::date between $1 and $2)::int followups,
+        (select count(*) from lead_message where direction='IN' and created_at::date between $1 and $2)::int replies,
+        (select count(*) from lead_agent where status='HANDED_OVER')::int handed,
+        (select count(*) from rfq where status='OPEN')::int rfqs,
+        (select count(*) from vendor_quote where status<>'SUPERSEDED' and created_at::date between $1 and $2)::int quotes,
+        (select count(*) from vendor_quote where status='NEEDS_REVIEW')::int review,
+        (select count(*) from ai_run where created_at::date between $1 and $2)::int ai_calls,
+        (select count(*) from ai_run where not ok and created_at::date between $1 and $2)::int ai_failed`, [range.from, range.to]),
   ]);
   const actual = Number(l5.material) + Number(l5.consumables) + Number(l5.manpower) + Number(l5.electricity) + Number(l5.factory_other);
   const cat = (c: string) => l6.find((x: any) => x.category === c) ?? { done: 0, wip: 0, pending: 0 };
@@ -367,6 +375,14 @@ async function DirectorLines({ range, fyFrom, f, money }: { range: any; fyFrom: 
         <Stat label="Failed / not yet sent" value={cu!.failed} tone={cu!.failed ? "red" : "green"} />
         <Stat label="Live orders without client contact" value={cu!.no_contact} tone={cu!.no_contact ? "amber" : "green"} href="/work-orders" />
         <Stat label="Open stage tasks" value={cu!.stage_tasks} sub={`${cu!.stage_late} overdue`} tone={cu!.stage_late ? "red" : undefined} href="/tasks" />
+      </KpiLine>
+      <KpiLine title="AI agents" cols={6}>
+        <Stat label="Enquiry follow-ups sent" value={ag!.followups} sub={range.label} href="/leads/agent" />
+        <Stat label="Client replies read" value={ag!.replies} sub={`${ag!.handed} handed to sales`} tone={ag!.replies ? "green" : undefined} href="/leads/agent?status=HANDED_OVER" />
+        <Stat label="Open RFQs" value={ag!.rfqs} href="/purchase?tab=rfq" />
+        <Stat label="Supplier quotes received" value={ag!.quotes} sub={range.label} href="/purchase?tab=rfq" />
+        <Stat label="Quotes to check" value={ag!.review} tone={ag!.review ? "amber" : "green"} href="/purchase?tab=rfq" />
+        <Stat label="AI calls" value={ag!.ai_calls} sub={ag!.ai_failed ? `${ag!.ai_failed} failed` : range.label} tone={ag!.ai_failed ? "amber" : undefined} />
       </KpiLine>
       <KpiLine title="O&M sites" cols={6}>
         <Stat label="Total sites" value={om.totals.sites} href="/om" />

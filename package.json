@@ -2,7 +2,7 @@
   "name": "enversys-erp",
   "version": "0.1.0",
   "private": true,
-  "description": "Enversys business lifecycle ERP \u2014 CRM, proposals, work orders, Markal factory, HR & MD dashboard",
+  "description": "Enversys business lifecycle ERP — CRM, proposals, work orders, Markal factory, HR & MD dashboard",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -16,13 +16,17 @@
     "start:hosted": "tsx scripts/migrate.ts && tsx scripts/seed.ts && next start"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "bcryptjs": "^3.0.3",
     "clsx": "^2.1.1",
     "docx": "^9.15.2",
     "docxtemplater": "^3.71.1",
+    "dotenv": "^18.0.9",
     "exceljs": "^4.4.0",
+    "imapflow": "^2.15.3",
     "jose": "^6.2.15",
     "lucide-react": "^1.68.0",
+    "mailparser": "^3.15.17",
     "next": "^16.4.5",
     "nodemailer": "^10.3.1",
     "pg": "^8.23.1",
@@ -31,12 +35,12 @@
     "react-dom": "^19.3.1",
     "recharts": "^3.10.1",
     "server-only": "^0.0.1",
-    "zod": "^4.6.7",
     "tsx": "^4.23.15",
-    "dotenv": "^18.0.9"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.4",
+    "@types/mailparser": "^3.9.0",
     "@types/node": "^26.6.6",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",

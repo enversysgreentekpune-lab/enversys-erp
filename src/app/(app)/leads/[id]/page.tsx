@@ -13,6 +13,7 @@ import { logActivityAction, uploadLeadDocsAction, updateLeadAction, startProposa
 import { LEAD_STAGES, LOST_REASONS, stageLabel, stageProb } from "@/lib/workflow";
 import { fill } from "@/lib/email";
 import { Stepper } from "@/components/ui";
+import { LeadAgentTab } from "./LeadAgentTab";
 
 export default async function LeadDetail({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string }> }) {
   const u = await requireUser();
@@ -34,7 +35,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
   const merge = { lead: { ...lead, date: dt(lead.enquiry_date) }, customer: cust, contact: contact ?? { name: "Sir/Madam" }, user: u, proposal: { no: props.at(-1)?.proposal_no ?? "", rev: props.at(-1)?.current_rev ?? 0, title: props.at(-1)?.title ?? lead.title } };
   const rendered = tpls.map((t) => ({ ...t, subject: fill(t.subject ?? "", merge), body: fill(t.body ?? "", merge) }));
   const closed = ["WON", "LOST", "DROPPED", "REGRETTED"].includes(lead.stage);
-  const tabs = [{ key: "timeline", label: `Timeline (${acts.length})` }, { key: "email", label: `Emails (${emails.length})` }, { key: "docs", label: `Documents (${docs.length})` }, { key: "details", label: "Details" }];
+  const tabs = [{ key: "timeline", label: `Timeline (${acts.length})` }, { key: "email", label: `Emails (${emails.length})` }, { key: "docs", label: `Documents (${docs.length})` }, { key: "agent", label: "AI follow-up" }, { key: "details", label: "Details" }];
   return (
     <div>
       <PageHeader back={{ href: "/leads", label: "Leads" }} title={lead.title}
@@ -65,6 +66,7 @@ export default async function LeadDetail({ params, searchParams }: { params: Pro
           )}
           <Tabs tabs={tabs} active={tab} base={`/leads/${id}`} />
           {tab === "timeline" && <Card><Timeline items={acts} /></Card>}
+          {tab === "agent" && <LeadAgentTab leadId={id} contact={contact} edit={edit} />}
           {tab === "email" && (
             <div className="space-y-4">
               {can(u, "leads", "send") && <Card title="Compose"><EmailComposer leadId={id} contacts={contacts} templates={rendered} attachments={docs} defaultTemplate="EMAIL_FOLLOWUP" /></Card>}

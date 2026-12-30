@@ -44,6 +44,7 @@ const STATUS_TONE: Record<string, string> = {
   DRAFT: "gray", PENDING_APPROVAL: "purple", PENDING: "purple", TODO: "blue", IN_PROGRESS: "amber", KICKOFF: "blue",
   CRITICAL: "red", HIGH: "amber", MEDIUM: "blue", LOW: "gray", L: "purple", HD: "amber", OD: "blue", WO: "gray", H: "gray",
   QUEUED: "blue", SKIPPED: "gray", APPROVED_WITH_COMMENTS: "green", RESUBMIT: "amber",
+  PREVIEW: "blue", IMPORTED: "green", ACTIVE: "blue", PAUSED: "gray", HANDED_OVER: "green", OPTED_OUT: "red", INVITED: "blue", VIEWED: "purple", QUOTED: "green", DECLINED: "gray", NEEDS_REVIEW: "amber", SUPERSEDED: "gray", AWARDED: "green",
   RED: "red", AMBER: "amber", GREEN: "green", NOT_STARTED: "gray", HANDOVER_PENDING: "purple", OPEN: "red", RESOLVED: "green", CLOSED: "gray", FULFILLED: "green", NORMAL: "green", ISSUE: "amber", SHUTDOWN: "red",
 };
 export function Badge({ children, tone, status }: { children?: ReactNode; tone?: keyof typeof TONES; status?: string }) {
